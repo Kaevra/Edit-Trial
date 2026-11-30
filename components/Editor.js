@@ -11,7 +11,7 @@ import { fileToDataUrl } from '@/lib/image';
 function md(el) {
   let o = '';
   el.childNodes.forEach((n) => {
-    o += n.nodeType === 3 ? n.textContent : n.classList?.contains('sz') ? `[[${n.dataset.size || ''}${n.dataset.bold ? 'b' : ''}${n.dataset.ital ? 'i' : ''}:${n.textContent}]]` : n.classList?.contains('big') ? '**' + n.textContent + '**' : n.nodeName === 'BR' ? '\n' : n.textContent;
+    o += n.nodeType === 3 ? n.textContent : n.classList?.contains('sz') ? `[[${n.dataset.size || ''}${n.dataset.bold ? 'b' : ''}${n.dataset.ital ? 'i' : ''}${n.dataset.color ? '#' + n.dataset.color : ''}:${n.textContent}]]` : n.classList?.contains('big') ? '**' + n.textContent + '**' : n.nodeName === 'BR' ? '\n' : n.textContent;
   });
   return o;
 }
@@ -39,7 +39,6 @@ export default function Editor({ initial }) {
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     if (q.get('edit')) setMode('edit');
-    if (q.get('dl')) setTimeout(() => exportZip(), 1000);
   }, []);
 
   useEffect(() => {
@@ -69,7 +68,8 @@ export default function Editor({ initial }) {
         sl.blocks[+ed.dataset.b].text = val; sl.text = sl.blocks[0].text;
       } else if (ed.dataset.f) sl.text = val;
       else if (ed.dataset.i !== undefined) sl.items[+ed.dataset.i] = val;
-      else if (ed.dataset.r !== undefined) sl.rows[+ed.dataset.r][+ed.dataset.c] = val.replace(/^[▲▼]\s*/, '');
+      else if (ed.dataset.r !== undefined) sl.rows[+ed.dataset.r][+ed.dataset.c] = val;
+      else if (ed.dataset.n !== undefined) sl.note = val;
     });
   }
 
@@ -119,7 +119,7 @@ export default function Editor({ initial }) {
     }
     if (sp.dataset[key]) delete sp.dataset[key]; else sp.dataset[key] = '1';
     sp.style.fontWeight = sp.dataset.bold ? '700' : ''; sp.style.fontStyle = sp.dataset.ital ? 'italic' : '';
-    if (!sp.dataset.size && !sp.dataset.bold && !sp.dataset.ital) sp.replaceWith(...sp.childNodes);
+    if (!sp.dataset.size && !sp.dataset.bold && !sp.dataset.ital && !sp.dataset.color) sp.replaceWith(...sp.childNodes);
     finishSel(ed, flag === 'b' ? 'Bold diubah.' : 'Italic diubah.');
   }
   function clearSel() {
@@ -211,8 +211,10 @@ export default function Editor({ initial }) {
         {edit_
           ? <button className="pri" onClick={() => { document.activeElement?.blur(); setMode('view'); setMsg('Selesai mengedit. Hasil tersimpan.'); }}>✓ Selesai edit</button>
           : <button className="pri" onClick={() => setMode('edit')}>✎ Edit konten</button>}
-        <button onClick={exportZip}>⬇ Download semua (ZIP)</button>
-        <button onClick={exportOne}>⬇ PNG slide ini</button>
+        {edit_ && <>
+          <button onClick={exportZip}>⬇ Download semua (ZIP)</button>
+          <button onClick={exportOne}>⬇ PNG slide ini</button>
+        </>}
       </div>
       <div className="row">
         <label>Warna cover:&nbsp;
@@ -253,7 +255,7 @@ export default function Editor({ initial }) {
           </label>
           {s.type === 'table' && (
             <label>Ukuran tabel:&nbsp;
-              <input key={`t${si}-${v}`} type="number" min="1" max="500" defaultValue={s.tfs || (s.rows[0]?.length >= 5 ? 32 : 40)} onBlur={(e) => setSize(e.target.value, 'tfs')} onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} style={{ width: 80, flex: 'none' }} />
+              <input key={`t${si}-${v}`} type="number" min="1" max="500" defaultValue={s.tfs || T.size.table} onBlur={(e) => setSize(e.target.value, 'tfs')} onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} style={{ width: 80, flex: 'none' }} />
             </label>
           )}
           <button onClick={() => upd((sl) => { delete sl.fs; delete sl.tfs; sl.blocks?.forEach((b) => { delete b.fs; }); })}>Reset ukuran</button>

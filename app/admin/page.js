@@ -1,40 +1,50 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { DAYS, COVER_THEMES } from '@/lib/template';
+import { COVER_THEMES } from '@/lib/template';
 import { listMaterials, saveMaterial, deleteMaterial } from '@/lib/storage';
-import { fileToDataUrl } from '@/lib/image';
 import { parseHtml, textToHtml, hashOf, unwrapOcr } from '@/lib/parse';
+import { fileToDataUrl, shrinkDataUrl } from '@/lib/image';
+import { extractTables } from '@/lib/docxTables';
+import { prepImage, wordsOf, layoutText } from '@/lib/ocr';
+import { iso, dateOf, dayName, mondayOf, fmtLong, parseIso, nextFreeDate } from '@/lib/dates';
+import Slide from '@/components/Slide';
 
-const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const mondayOf = (d) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-const fmt = (s) => new Date(s + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+const TW = 170; // lebar thumbnail
+
+function Thumb({ m }) {
+  return (
+    <div style={{ width: TW, height: Math.round((TW * 1350) / 1080), position: 'relative', overflow: 'hidden', background: '#fff', pointerEvents: 'none' }}>
+      <Slide s={m.slides[0]} i={0} n={m.slides.length} title={m.title} scale={TW / 1080} editable={false} theme={m.theme || 'green'} />
+    </div>
+  );
+}
 
 export default function Admin() {
   const [all, setAll] = useState([]);
-  const [week, setWeek] = useState('');
   const [text, setText] = useState('');
   const [msg, setMsg] = useState('');
   const [theme, setTheme] = useState('green');
   const load = () => listMaterials().then(setAll);
-  useEffect(() => { setWeek(iso(mondayOf(new Date()))); load(); }, []);
+  useEffect(() => { load(); }, []);
 
-  // masukkan hasil baca dokumen: cek duplikat, lalu simpan
+  // masukkan hasil baca: cek duplikat, beri tanggal kosong berikutnya, lalu simpan
   async function importList(list) {
     if (!list.length) return setMsg('Tidak ada materi terbaca. Pastikan baris pertama tiap materi adalah judul.');
     let added = 0, skipped = 0, replaced = 0;
     const cur = await listMaterials();
-    let slot = cur.filter((x) => x.week === week).length;
+    const taken = new Set(cur.map(dateOf));
     for (const m of list) {
       const hash = hashOf(m.slides);
       m.slides.forEach((s) => { s.seed = Math.floor(Math.random() * 1e9); });
+      for (const s of m.slides) if (s.image && s.image.startsWith('data:')) s.image = await shrinkDataUrl(s.image);
       const ex = cur.find((x) => x.title === m.title);
       if (ex && ex.hash === hash) { skipped++; continue; }
       if (ex) {
         if (!confirm(`Materi "${m.title}" sudah ada tetapi isinya berubah.\n\nOK = timpa dengan yang baru\nBatal = lewati`)) { skipped++; continue; }
         await saveMaterial({ ...ex, caption: m.caption, slides: m.slides, hash }); replaced++; continue;
       }
-      await saveMaterial({ id: crypto.randomUUID(), title: m.title, caption: m.caption, slides: m.slides, hash, week, theme, day: Math.min(slot + 1, 6), posted: false, createdAt: Date.now() });
-      slot++; added++;
+      await saveMaterial({ id: crypto.randomUUID(), title: m.title, caption: m.caption, slides: m.slides, hash, date: nextFreeDate(taken), theme, posted: false, createdAt: Date.now() });
+      added++;
     }
     setMsg(`Selesai: ${added} baru, ${replaced} ditimpa, ${skipped} dilewati.`); load();
   }
@@ -44,40 +54,52 @@ export default function Admin() {
     try {
       setMsg('Membaca dokumen…');
       const mammoth = (await import('mammoth/mammoth.browser')).default;
-      const r = await mammoth.convertToHtml({ arrayBuffer: await f.arrayBuffer() });
-      await importList(parseHtml(r.value));
+      const buf = await f.arrayBuffer();
+      const r = await mammoth.convertToHtml({ arrayBuffer: buf });
+      let tables = null;
+      try { tables = await extractTables(buf); } catch { tables = null; }
+      await importList(parseHtml(r.value, { tables }));
     } catch (err) { setMsg('Gagal: ' + err.message); }
     e.target.value = '';
   }
-  // Cadangan: kalau teks tidak terbaca dari foto, jadikan tiap foto sebagai slide gambar
+
+  // Cadangan: foto dijadikan slide gambar (tampil utuh), mis. untuk tabel atau grafik yang sulit dibaca
   async function photosAsSlides(files) {
-    const title = (prompt('Teks tidak terbaca. Judul materi untuk foto-foto ini (jadi slide gambar):', files[0].name.replace(/\.[^.]+$/, '')) || '').trim();
+    const title = (prompt('Judul materi untuk foto-foto ini (jadi slide gambar):', files[0].name.replace(/\.[^.]+$/, '')) || '').trim();
     if (!title) return;
     const slides = [];
     for (const f of files) slides.push({ type: 'image', image: await fileToDataUrl(f), text: '', items: [], rows: [], fs: 0, full: true });
     const cur = await listMaterials();
-    const slot = cur.filter((x) => x.week === week).length;
-    await saveMaterial({ id: crypto.randomUUID(), title, caption: '', slides, hash: '', week, theme, day: Math.min(slot + 1, 6), posted: false, createdAt: Date.now() });
+    await saveMaterial({ id: crypto.randomUUID(), title, caption: '', slides, hash: '', date: nextFreeDate(new Set(cur.map(dateOf))), theme, posted: false, createdAt: Date.now() });
     setMsg(`Materi "${title}" dibuat dari ${slides.length} foto (sebagai slide gambar).`); load();
   }
 
-  // Upload foto: dibaca seperti dokumen Word -> langsung jadi slide per pembahasan
+  // Upload foto: dibaca seperti Word. Tabel pada foto disusun kembali sebagai tabel.
   async function onPhotos(e) {
     const files = [...e.target.files]; if (!files.length) return;
     try {
       setMsg('Membaca foto… (pertama kali mengunduh data bahasa, mohon tunggu)');
       const { createWorker } = await import('tesseract.js');
       const w = await createWorker('ind+eng');
-      let all = '';
-      for (const f of files) { const { data } = await w.recognize(f); all += data.text + '\n'; }
+      let all = '', conf = [];
+      for (const f of files) {
+        const { data } = await w.recognize(await prepImage(f));
+        all += layoutText(wordsOf(data), data.text) + '\n';
+        conf.push(data.confidence || 0);
+      }
       await w.terminate();
+      const avg = conf.reduce((a, b) => a + b, 0) / conf.length;
       const txt = unwrapOcr(all);
       const list = txt.trim().length >= 15 ? parseHtml(textToHtml(txt)) : [];
-      if (list.length) await importList(list);
-      else await photosAsSlides(files);
+      if (!list.length || avg < 55) {
+        if (confirm(`Teks pada foto kurang jelas terbaca (keyakinan ${Math.round(avg)}%).\n\nOK = jadikan foto sebagai slide gambar (tampil utuh)\nBatal = tetap baca sebagai teks`)) { await photosAsSlides(files); }
+        else if (list.length) await importList(list);
+        else setMsg('Tidak ada teks yang terbaca dari foto.');
+      } else await importList(list);
     } catch (err) { setMsg('Gagal membaca foto: ' + err.message); }
     e.target.value = '';
   }
+
   async function onPaste() {
     if (!text.trim()) return;
     await importList(parseHtml(textToHtml(text), { single: true })); setText('');
@@ -86,8 +108,9 @@ export default function Admin() {
   const upd = async (m, patch) => { await saveMaterial({ ...m, ...patch }); load(); };
   const del = async (m) => { if (confirm(`Hapus "${m.title}"?`)) { await deleteMaterial(m.id); load(); } };
 
-  const weeks = [...new Set(all.map((m) => m.week))].sort().reverse();
-  const thisMon = iso(mondayOf(new Date())), todayIdx = (new Date().getDay() + 6) % 7;
+  const items = all.map((m) => ({ m, d: dateOf(m) })).sort((a, b) => (a.d < b.d ? -1 : 1));
+  const weeks = [...new Set(items.map((x) => iso(mondayOf(parseIso(x.d)))))].sort().reverse();
+  const today = iso(new Date());
 
   return (
     <div className="wrap">
@@ -95,7 +118,6 @@ export default function Admin() {
       <div className="card" style={{ cursor: 'default' }}>
         <div className="row">
           <label>Warna cover:&nbsp;<select value={theme} onChange={(e) => setTheme(e.target.value)}>{Object.entries(COVER_THEMES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}</select></label>
-          <label>Paket minggu mulai Senin:&nbsp;<input type="date" value={week} onChange={(e) => setWeek(e.target.value)} style={{ flex: 'none' }} /></label>
           <label className="btn">Upload Word (.docx)<input type="file" accept=".docx" hidden onChange={onFile} /></label>
           <label className="btn pri">Upload foto<input type="file" accept="image/*" multiple hidden onChange={onPhotos} /></label>
         </div>
@@ -104,34 +126,35 @@ export default function Admin() {
         <div className="hint">{msg}</div>
       </div>
 
-      {weeks.map((w) => {
-        const items = all.filter((m) => m.week === w).sort((a, b) => a.day - b.day);
-        return (
-          <div key={w}>
-            <h3>Minggu {fmt(w)}</h3>
-            {items.map((m) => (
-              <div key={m.id} className={'card' + (w === thisMon && m.day - 1 === todayIdx ? ' today' : '')} style={{ cursor: 'default' }}>
-                <div className="row" style={{ marginBottom: 6 }}>
-                  <select value={m.day} onChange={(e) => upd(m, { day: +e.target.value })}>
-                    {DAYS.map((d, i) => <option key={d} value={i + 1}>{d}</option>)}
-                  </select>
-                  <select value={m.theme || 'green'} onChange={(e) => upd(m, { theme: e.target.value })}>{Object.entries(COVER_THEMES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}</select>
+      {weeks.map((w) => (
+        <div key={w}>
+          <h3>Minggu {fmtLong(w)}</h3>
+          <div className="grid">
+            {items.filter((x) => iso(mondayOf(parseIso(x.d))) === w).map(({ m, d }) => (
+              <div key={m.id} className={'mcard' + (d === today ? ' today' : '')}>
+                <a href={`/admin/m/${m.id}`} className="thumb"><Thumb m={m} /></a>
+                <div className="mt"><a href={`/admin/m/${m.id}`}>{m.title}</a></div>
+                <div className="ms">{dayName(d)} · {m.slides.length} slide</div>
+                <input type="date" className="dt" value={d} onChange={(e) => e.target.value && upd(m, { date: e.target.value })} />
+                <div className="ms">
                   <span className={'pill' + (m.posted ? ' ok' : '')}>{m.posted ? 'sudah diposting' : 'belum diposting'}</span>
-                  {w === thisMon && m.day - 1 === todayIdx && <span className="pill">hari ini</span>}
+                  {d === today && <span className="pill">hari ini</span>}
                 </div>
-                <a href={`/admin/m/${m.id}`}><b>{m.title}</b></a> <span className="hint">{m.slides.length} slide</span>
-                <div className="row" style={{ marginTop: 8, marginBottom: 0 }}>
-                  <a className="btn pri" href={`/admin/m/${m.id}?edit=1`}>✎ Edit</a>
-                  <a className="btn" href={`/admin/m/${m.id}?dl=1`}>⬇ Download</a>
-                  <button onClick={() => upd(m, { posted: !m.posted })}>{m.posted ? 'Batalkan tanda' : 'Tandai diposting'}</button>
-                  <button onClick={() => del(m)}>Hapus</button>
-                </div>
+                <details className="menu">
+                  <summary>⋯</summary>
+                  <div className="mm">
+                    <a className="btn pri" href={`/admin/m/${m.id}?edit=1`}>✎ Edit</a>
+                    <button onClick={() => upd(m, { posted: !m.posted })}>{m.posted ? 'Batalkan tanda diposting' : 'Tandai diposting'}</button>
+                    <label>Warna cover<select value={m.theme || 'green'} onChange={(e) => upd(m, { theme: e.target.value })}>{Object.entries(COVER_THEMES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}</select></label>
+                    <button onClick={() => del(m)}>Hapus</button>
+                  </div>
+                </details>
               </div>
             ))}
           </div>
-        );
-      })}
-      {!all.length && <div className="hint">Belum ada materi. Upload dokumen Word mingguan atau tempel teks.</div>}
+        </div>
+      ))}
+      {!all.length && <div className="hint">Belum ada materi. Upload dokumen Word, upload foto, atau tempel teks.</div>}
     </div>
   );
 }

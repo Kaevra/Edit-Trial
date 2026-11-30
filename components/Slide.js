@@ -4,9 +4,9 @@ import { bgFor } from '@/lib/bg';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export const rich = (s) => esc(s)
-  .replace(/\[\[(\d{0,3})([bi]{0,2}):(.+?)\]\]/g, (_, n, f, t) => {
+  .replace(/\[\[(\d{0,3})([bi]{0,2})(?:#([0-9a-fA-F]{6}))?:(.+?)\]\]/g, (_, n, f, c, t) => {
     const b = f.includes('b'), it = f.includes('i');
-    return `<span class="sz"${n ? ` data-size="${n}"` : ''}${b ? ' data-bold="1"' : ''}${it ? ' data-ital="1"' : ''} style="${n ? `font-size:${n}px;` : ''}${b ? 'font-weight:700;' : ''}${it ? 'font-style:italic;' : ''}">${t}</span>`;
+    return `<span class="sz"${n ? ` data-size="${n}"` : ''}${b ? ' data-bold="1"' : ''}${it ? ' data-ital="1"' : ''}${c ? ` data-color="${c}"` : ''} style="${n ? `font-size:${n}px;` : ''}${b ? 'font-weight:700;' : ''}${it ? 'font-style:italic;' : ''}${c ? `color:#${c};` : ''}">${t}</span>`;
   })
   .replace(/\*\*(.+?)\*\*/g, '<span class="big">$1</span>')
   .replace(/\n/g, '<br>');
@@ -62,28 +62,40 @@ export default function Slide({ s, i, n, title, scale, innerRef, editable = true
         ) : s.type === 'table' ? (
           <>
             {E('text', s.text, { fontSize: s.fs || T.size.tableTitle, textAlign: 'left', fontWeight: 500, color: T.colors.title })}
-            <table style={{ fontSize: s.tfs || (s.rows[0]?.length >= 5 ? 32 : 40), color: T.colors.body }}>
-              <tbody>
-                {s.rows.map((r, ri) => (
-                  <tr key={ri}>
-                    {r.map((c, ci) => {
-                      let cls = '', txt = c;
-                      if (ri > 0 && ci === r.length - 1 && /%$/.test(c) && r.length === 4) {
-                        const a = num(r[1]), b = num(r[2]);
-                        cls = b < a ? 'dn' : 'up';
-                        txt = (b < a ? '▼ ' : '▲ ') + c.replace(/^[^\d]*/, '');
-                      }
-                      const Tag = ri === 0 ? 'th' : 'td';
-                      return (
-                        <Tag key={ci} style={{ borderColor: T.colors.line, color: ri === 0 ? T.colors.title : undefined }}>
-                          <span className={cls} contentEditable={editable} suppressContentEditableWarning data-r={ri} data-c={ci}>{txt}</span>
-                        </Tag>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {(() => {
+              const merges = s.merges || [], origin = new Map(), covered = new Set();
+              merges.forEach((m) => {
+                origin.set(`${m.r},${m.c}`, m);
+                for (let a = m.r; a < m.r + m.rs; a++) for (let b = m.c; b < m.c + m.cs; b++) if (a !== m.r || b !== m.c) covered.add(`${a},${b}`);
+              });
+              const headerRows = Math.max(1, ...merges.filter((m) => m.r === 0).map((m) => m.rs));
+              return (
+                <table style={{ fontSize: s.tfs || T.size.table, color: T.colors.body }}>
+                  <tbody>
+                    {s.rows.map((r, ri) => (
+                      <tr key={ri}>
+                        {r.map((c, ci) => {
+                          if (covered.has(`${ri},${ci}`)) return null;
+                          const m = origin.get(`${ri},${ci}`), head = ri < headerRows, Tag = head ? 'th' : 'td';
+                          return (
+                            <Tag key={ci} colSpan={m?.cs > 1 ? m.cs : undefined} rowSpan={m?.rs > 1 ? m.rs : undefined}
+                              style={{ borderColor: T.colors.line, fontSize: 'inherit', opacity: 1, color: head ? T.colors.title : undefined,
+                                ...(m?.cs > 1 || m?.rs > 1 ? { textAlign: 'center', verticalAlign: 'middle' } : {}) }}>
+                              <span contentEditable={editable} suppressContentEditableWarning data-r={ri} data-c={ci} dangerouslySetInnerHTML={{ __html: rich(c) }} />
+                            </Tag>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              );
+            })()}
+            {s.note && (
+              <div className="t" contentEditable={editable} suppressContentEditableWarning data-n="1"
+                style={{ fontSize: s.tfs || T.size.table, fontFamily: T.fontBody, color: T.colors.body, textAlign: 'left', marginTop: 24 }}
+                dangerouslySetInnerHTML={{ __html: rich(s.note) }} />
+            )}
           </>
         ) : s.type === 'list' ? (
           <>
@@ -98,7 +110,7 @@ export default function Slide({ s, i, n, title, scale, innerRef, editable = true
         ) : cover ? (
           E('text', s.text, { color: T.colors.title, textAlign: th.align, lineHeight: 0.9, letterSpacing: '-0.04em', fontFamily: T.fontHead })
         ) : (
-          (() => {
+          <>{(() => {
             const bl = s.blocks?.length ? s.blocks : [{ text: s.text }];
             const left = bl.some((b) => b.bullet);
             return bl.map((b, k) => {
@@ -112,7 +124,8 @@ export default function Slide({ s, i, n, title, scale, innerRef, editable = true
                 ? <div key={k} style={{ display: 'flex', gap: 18, marginBottom: 22 }}><span className="t" style={{ fontSize: fsz, color: col }}>•</span>{box}</div>
                 : <div key={k}>{box}</div>;
             });
-          })()
+          })()}
+          {s.image && <img src={s.image} alt="" style={{ width: '100%', maxHeight: 700, objectFit: 'contain', borderRadius: 24, marginTop: 10 }} />}</>
         )}
       </div>
 
