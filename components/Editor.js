@@ -140,6 +140,18 @@ export default function Editor({ initial }) {
       } else sl[key] = n;
     });
   };
+  const curAlign = () => {
+    if (isBlk(s)) { const bl = s.blocks?.length ? s.blocks : [{}]; return bl[Math.min(bi, bl.length - 1)]?.align || (bl.some((b) => b.bullet) ? 'left' : 'center'); }
+    if (s.align) return s.align;
+    if (s.type === 'cover') return COVER_THEMES[m.theme || 'green']?.align || 'left';
+    return s.type === 'image' ? 'center' : 'left';
+  };
+  const setAlign = (a) => upd((sl) => {
+    if (isBlk(sl)) {
+      const bl = sl.blocks?.length ? sl.blocks : [{ text: sl.text }];
+      bl[Math.min(bi, bl.length - 1)].align = a; sl.blocks = bl;
+    } else sl.align = a;
+  });
   const dupBlock = () => {
     upd((sl) => {
       const bl = sl.blocks?.length ? sl.blocks : [{ text: sl.text }];
@@ -245,6 +257,11 @@ export default function Editor({ initial }) {
             </label>
           )}
           <button onClick={() => upd((sl) => { delete sl.fs; delete sl.tfs; sl.blocks?.forEach((b) => { delete b.fs; }); })}>Reset ukuran</button>
+          {[['left', 'M3 5h18M3 10h12M3 15h18M3 20h12'], ['center', 'M3 5h18M6 10h12M3 15h18M6 20h12'], ['right', 'M3 5h18M9 10h12M3 15h18M9 20h12'], ['justify', 'M3 5h18M3 10h18M3 15h18M3 20h18']].map(([a, d]) => (
+            <button key={a} className={curAlign() === a ? 'pri' : ''} aria-label={a} title={a} onPointerDown={(e) => e.preventDefault()} onClick={() => setAlign(a)} style={{ padding: '6px 9px', lineHeight: 0 }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d={d} /></svg>
+            </button>
+          ))}
           <label>Ukuran blok:&nbsp;
             <input type="number" min="1" max="500" value={selSize} onChange={(e) => setSelSize(e.target.value)} style={{ width: 80, flex: 'none' }} />
           </label>

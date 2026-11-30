@@ -32,7 +32,7 @@ export default function Slide({ s, i, n, title, scale, innerRef, editable = true
 
   const E = (f, v, st = {}) => (
     <div className="t" contentEditable={editable} suppressContentEditableWarning data-f={f}
-      style={{ fontSize: base, fontFamily: T.fontBody, color: T.colors.body, ...st }}
+      style={{ fontSize: base, fontFamily: T.fontBody, color: T.colors.body, ...st, ...(s.align ? { textAlign: s.align } : {}) }}
       dangerouslySetInnerHTML={{ __html: rich(v) }} />
   );
 
@@ -91,18 +91,28 @@ export default function Slide({ s, i, n, title, scale, innerRef, editable = true
             <ul>
               {s.items.map((x, k) => (
                 <li key={k} className="t" contentEditable={editable} suppressContentEditableWarning data-i={k}
-                  style={{ fontSize: base, fontFamily: T.fontBody, color: T.colors.body }} dangerouslySetInnerHTML={{ __html: rich(x) }} />
+                  style={{ fontSize: base, fontFamily: T.fontBody, color: T.colors.body, ...(s.align ? { textAlign: s.align } : {}) }} dangerouslySetInnerHTML={{ __html: rich(x) }} />
               ))}
             </ul>
           </>
         ) : cover ? (
           E('text', s.text, { color: T.colors.title, textAlign: th.align, lineHeight: 0.9, letterSpacing: '-0.04em', fontFamily: T.fontHead })
         ) : (
-          (s.blocks?.length ? s.blocks : [{ text: s.text }]).map((b, k) => (
-            <div key={k} className="t" contentEditable={editable} suppressContentEditableWarning data-b={k}
-              style={{ fontSize: b.fs || base, fontFamily: T.fontBody, color: s.type === 'cta' ? T.colors.title : T.colors.body, textAlign: 'center', marginBottom: 28 }}
-              dangerouslySetInnerHTML={{ __html: rich(b.text) }} />
-          ))
+          (() => {
+            const bl = s.blocks?.length ? s.blocks : [{ text: s.text }];
+            const left = bl.some((b) => b.bullet);
+            return bl.map((b, k) => {
+              const fsz = b.fs || base, col = s.type === 'cta' ? T.colors.title : T.colors.body;
+              const box = (
+                <div className="t" contentEditable={editable} suppressContentEditableWarning data-b={k}
+                  style={{ fontSize: fsz, fontFamily: T.fontBody, color: col, textAlign: b.align || (left ? 'left' : 'center'), flex: b.bullet ? 1 : undefined, marginBottom: b.bullet ? 0 : 28 }}
+                  dangerouslySetInnerHTML={{ __html: rich(b.text) }} />
+              );
+              return b.bullet
+                ? <div key={k} style={{ display: 'flex', gap: 18, marginBottom: 22 }}><span className="t" style={{ fontSize: fsz, color: col }}>•</span>{box}</div>
+                : <div key={k}>{box}</div>;
+            });
+          })()
         )}
       </div>
 
