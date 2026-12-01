@@ -81,6 +81,7 @@ export default function Admin() {
       setMsg('Membaca foto… (pertama kali mengunduh data bahasa, mohon tunggu)');
       const { createWorker } = await import('tesseract.js');
       const w = await createWorker('ind+eng');
+      await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
       let all = '', conf = [];
       for (const f of files) {
         const { data } = await w.recognize(await prepImage(f));

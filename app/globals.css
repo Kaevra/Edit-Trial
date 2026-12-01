@@ -49,3 +49,6 @@ select{padding:6px 8px}
 .mm{position:absolute;right:0;top:34px;z-index:5;background:#fff;border:1px solid #cfcfc8;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;width:190px;box-shadow:0 6px 20px #0002}
 .mm label{display:flex;flex-direction:column;gap:3px;font-size:12px}
 .mm .btn{text-decoration:none;text-align:center}
+
+.box .noexp{opacity:0;transition:opacity .12s}
+.box:hover .noexp,.box:focus-within .noexp{opacity:1}

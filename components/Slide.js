@@ -1,4 +1,5 @@
 'use client';
+import { useEffect, useRef, useState } from 'react';
 import { T, COVER_THEMES } from '@/lib/template';
 import { bgFor } from '@/lib/bg';
 
@@ -14,7 +15,42 @@ const num = (s) => parseFloat(String(s).replace(/\./g, '').replace(',', '.').rep
 // ukuran standar tiap jenis slide (bisa ditimpa s.fs, rentang 1-500)
 export const baseSize = (s) => (s.type === 'cover' ? T.size.cover : s.type === 'cta' ? T.size.cta : s.type === 'table' ? T.size.tableTitle : T.size.body);
 
-export default function Slide({ s, i, n, title, scale, innerRef, editable = true, theme = 'green' }) {
+// Kotak teks yang bisa diatur lebar dan tingginya (tarik pegangan di tepi kanan, bawah, atau pojok; klik dua kali = otomatis)
+function Box({ editable, scale, w, h, align, onResize, children }) {
+  const [sz, setSz] = useState({ w, h });
+  const ref = useRef(null);
+  useEffect(() => { setSz({ w, h }); }, [w, h]);
+  const start = (mode) => (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const r = ref.current.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, w0 = r.width / scale, h0 = r.height / scale;
+    let cur = { w: sz.w, h: sz.h };
+    const mv = (ev) => {
+      cur = {
+        w: mode.includes('r') ? Math.max(60, Math.round(w0 + (ev.clientX - sx) / scale)) : sz.w,
+        h: mode.includes('b') ? Math.max(30, Math.round(h0 + (ev.clientY - sy) / scale)) : sz.h,
+      };
+      setSz(cur);
+    };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); onResize && onResize(cur.w, cur.h); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  };
+  const hs = { position: 'absolute', background: '#8b5cf6', touchAction: 'none', borderRadius: 10 };
+  return (
+    <div ref={ref} className="box" style={{ position: 'relative', width: sz.w || '100%', height: sz.h || undefined, marginLeft: align === 'left' ? 0 : 'auto', marginRight: align === 'right' ? 0 : align === 'left' ? 'auto' : 'auto' }}>
+      {children}
+      {editable && (
+        <>
+          <div className="noexp" style={{ position: 'absolute', inset: -6, border: '3px dashed #8b5cf6aa', borderRadius: 8, pointerEvents: 'none' }} />
+          <div className="noexp" onPointerDown={start('r')} onDoubleClick={() => { setSz({}); onResize && onResize(undefined, undefined); }} style={{ ...hs, right: -16, top: '50%', width: 20, height: 56, marginTop: -28, cursor: 'ew-resize' }} />
+          <div className="noexp" onPointerDown={start('b')} onDoubleClick={() => { setSz({}); onResize && onResize(undefined, undefined); }} style={{ ...hs, bottom: -16, left: '50%', height: 20, width: 56, marginLeft: -28, cursor: 'ns-resize' }} />
+          <div className="noexp" onPointerDown={start('rb')} style={{ ...hs, right: -16, bottom: -16, width: 26, height: 26, borderRadius: 13, cursor: 'nwse-resize' }} />
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function Slide({ s, i, n, title, scale, innerRef, editable = true, theme = 'green', onBox }) {
   // Foto tampil penuh, apa adanya
   if (s.type === 'image' && s.full) {
     return (
@@ -108,7 +144,9 @@ export default function Slide({ s, i, n, title, scale, innerRef, editable = true
             </ul>
           </>
         ) : cover ? (
-          E('text', s.text, { color: T.colors.title, textAlign: th.align, lineHeight: 0.9, letterSpacing: '-0.04em', fontFamily: T.fontHead })
+          <Box editable={editable} scale={scale} w={s.bw} h={s.bh} align={s.align || th.align} onResize={(w, h) => onBox && onBox('f', 0, w, h)}>
+            {E('text', s.text, { color: T.colors.title, textAlign: th.align, lineHeight: 0.9, letterSpacing: '-0.04em', fontFamily: T.fontHead })}
+          </Box>
         ) : (
           <>{(() => {
             const bl = s.blocks?.length ? s.blocks : [{ text: s.text }];
@@ -120,9 +158,14 @@ export default function Slide({ s, i, n, title, scale, innerRef, editable = true
                   style={{ fontSize: fsz, fontFamily: T.fontBody, color: col, textAlign: b.align || (left ? 'left' : 'center'), flex: b.bullet ? 1 : undefined, marginBottom: b.bullet ? 0 : 28 }}
                   dangerouslySetInnerHTML={{ __html: rich(b.text) }} />
               );
-              return b.bullet
-                ? <div key={k} style={{ display: 'flex', gap: 18, marginBottom: 22 }}><span className="t" style={{ fontSize: fsz, color: col }}>•</span>{box}</div>
-                : <div key={k}>{box}</div>;
+              const al = b.align || (left ? 'left' : 'center');
+              return (
+                <Box key={k} editable={editable} scale={scale} w={b.w} h={b.h} align={al} onResize={(w, h) => onBox && onBox('b', k, w, h)}>
+                  {b.bullet
+                    ? <div style={{ display: 'flex', gap: 18, marginBottom: 22 }}><span className="t" style={{ fontSize: fsz, color: col }}>•</span>{box}</div>
+                    : box}
+                </Box>
+              );
             });
           })()}
           {s.image && <img src={s.image} alt="" style={{ width: '100%', maxHeight: 700, objectFit: 'contain', borderRadius: 24, marginTop: 10 }} />}</>

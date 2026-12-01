@@ -152,6 +152,14 @@ export default function Editor({ initial }) {
       bl[Math.min(bi, bl.length - 1)].align = a; sl.blocks = bl;
     } else sl.align = a;
   });
+  // ukuran kotak teks (lebar x tinggi) hasil tarik dari pegangan di tepi kotak
+  const onBox = (kind, k, w, h) => edit((n) => {
+    const sl = n.slides[si];
+    if (kind === 'b') {
+      sl.blocks = sl.blocks?.length ? sl.blocks : [{ text: sl.text }];
+      const b = sl.blocks[k]; if (w) b.w = w; else delete b.w; if (h) b.h = h; else delete b.h;
+    } else { if (w) sl.bw = w; else delete sl.bw; if (h) sl.bh = h; else delete sl.bh; }
+  });
   const dupBlock = () => {
     upd((sl) => {
       const bl = sl.blocks?.length ? sl.blocks : [{ text: sl.text }];
@@ -167,7 +175,7 @@ export default function Editor({ initial }) {
     setBi(Math.max(0, bi - 1));
   };
 
-  const shot = () => { document.activeElement?.blur(); return toPng(node.current, { width: T.width, height: T.height, pixelRatio: 1, style: { transform: 'none' }, cacheBust: true }); };
+  const shot = () => { document.activeElement?.blur(); return toPng(node.current, { width: T.width, height: T.height, pixelRatio: 1, style: { transform: 'none' }, cacheBust: true, filter: (n) => !(n.classList && n.classList.contains && n.classList.contains('noexp')) }); };
   async function exportOne() {
     try { setMsg('Membuat PNG…'); const u = await shot(); const a = document.createElement('a'); a.href = u; a.download = `slide-${si + 1}.png`; a.click(); setMsg('Selesai.'); }
     catch (e) { setMsg('Export gagal: ' + e.message); }
@@ -229,7 +237,7 @@ export default function Editor({ initial }) {
       </div>
 
       <div id="stage" ref={stage} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && ['b', 'i'].includes(e.key.toLowerCase())) { e.preventDefault(); toggleFmt(e.key.toLowerCase()); } }} onFocus={(e) => { const b = e.target?.dataset?.b; if (b !== undefined) setBi(+b); }} onBlur={(e) => edit_ && e.target.isContentEditable && commit(e.target)}>
-        <Slide key={`${si}-${v}-${mode}`} s={s} i={si} n={m.slides.length} title={m.title} scale={scale} innerRef={node} editable={edit_} theme={m.theme || 'green'} />
+        <Slide key={`${si}-${v}-${mode}`} s={s} i={si} n={m.slides.length} title={m.title} scale={scale} innerRef={node} editable={edit_} theme={m.theme || 'green'} onBox={onBox} />
       </div>
       <div id="strip">
         {m.slides.map((x, i) => (<div key={i} className={'th' + (i === si ? ' on' : '')} onClick={() => setSi(i)}>{(x.text || (x.type === 'image' ? 'gambar' : 'tabel')).slice(0, 50)}</div>))}
@@ -239,12 +247,9 @@ export default function Editor({ initial }) {
         <button disabled={si === m.slides.length - 1} onClick={() => setSi(si + 1)}>→</button>
         {edit_ && <>
           <button onClick={() => fs(-2)}>A−</button><button onClick={() => fs(2)}>A+</button>
-          <button className="pri" onPointerDown={(e) => e.preventDefault()} onClick={toggleBig}>Teks {T.size.emph} ⇄ {T.size.body}</button>
-          <button onClick={() => move(-1)}>Geser ◂</button><button onClick={() => move(1)}>▸ Geser</button>
           {s.type === 'image' && <button onClick={() => upd((sl) => { sl.full = !sl.full; })}>{s.full ? 'Gambar: penuh' : 'Gambar: dalam template'} ⇄</button>}
           <label className="btn">＋ Gambar<input type="file" accept="image/*" hidden onChange={addImage} /></label>
           {isBlk(s) && <button onClick={dupBlock}>⧉ Duplikat teks</button>}
-          {isBlk(s) && s.blocks?.length > 1 && <button onClick={delBlock}>Hapus blok teks</button>}
           <button onClick={del}>Hapus</button>
         </>}
       </div>
@@ -258,16 +263,11 @@ export default function Editor({ initial }) {
               <input key={`t${si}-${v}`} type="number" min="1" max="500" defaultValue={s.tfs || T.size.table} onBlur={(e) => setSize(e.target.value, 'tfs')} onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} style={{ width: 80, flex: 'none' }} />
             </label>
           )}
-          <button onClick={() => upd((sl) => { delete sl.fs; delete sl.tfs; sl.blocks?.forEach((b) => { delete b.fs; }); })}>Reset ukuran</button>
           {[['left', 'M3 5h18M3 10h12M3 15h18M3 20h12'], ['center', 'M3 5h18M6 10h12M3 15h18M6 20h12'], ['right', 'M3 5h18M9 10h12M3 15h18M9 20h12'], ['justify', 'M3 5h18M3 10h18M3 15h18M3 20h18']].map(([a, d]) => (
             <button key={a} className={curAlign() === a ? 'pri' : ''} aria-label={a} title={a} onPointerDown={(e) => e.preventDefault()} onClick={() => setAlign(a)} style={{ padding: '6px 9px', lineHeight: 0 }}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d={d} /></svg>
             </button>
           ))}
-          <label>Ukuran blok:&nbsp;
-            <input type="number" min="1" max="500" value={selSize} onChange={(e) => setSelSize(e.target.value)} style={{ width: 80, flex: 'none' }} />
-          </label>
-          <button className="pri" onPointerDown={(e) => e.preventDefault()} onClick={applySize}>Terapkan ke blok</button>
           <button onPointerDown={(e) => e.preventDefault()} onClick={() => toggleFmt('b')} style={{ fontWeight: 700 }}>B</button>
           <button onPointerDown={(e) => e.preventDefault()} onClick={() => toggleFmt('i')} style={{ fontStyle: 'italic' }}>I</button>
           <button onPointerDown={(e) => e.preventDefault()} onClick={clearSel}>Normal</button>
